@@ -1,0 +1,15 @@
+[package]
+name = "sha1-reference"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "sha1-reference"
+path = "reference.rs"
+
+[dependencies]
+sha1_10 = { package = "sha1", version = "=0.10.7" }
+sha1_11 = { package = "sha1", version = "=0.11.0" }

@@ -1,0 +1,249 @@
+// RFC 3174, sections 4 through 6. Word arithmetic wraps modulo 2^32.
+fn rotate_left(word: u32, bits: u32) -> u32
+    requires 0 < bits < 32
+{
+    (word <<% bits) | (word >> (32 - bits))
+}
+
+fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
+    let mut schedule = [0u32; 80];
+    let mut i: usize = 0;
+    while i < 16
+        invariant i <= 16
+        decreases 16 - i
+    {
+        let at = 4 * i;
+        schedule[i] = ((block[at] as u32) << 24)
+            | ((block[at + 1] as u32) << 16)
+            | ((block[at + 2] as u32) << 8)
+            | (block[at + 3] as u32);
+        i += 1;
+    }
+    while i < 80
+        invariant 16 <= i <= 80
+        decreases 80 - i
+    {
+        let mixed = schedule[i - 3] ^ schedule[i - 8] ^ schedule[i - 14] ^ schedule[i - 16];
+        schedule[i] = rotate_left(mixed, 1);
+        i += 1;
+    }
+    let mut a = state[0];
+    let mut b = state[1];
+    let mut c = state[2];
+    let mut d = state[3];
+    let mut e = state[4];
+    i = 0;
+    while i < 80
+        invariant i <= 80
+        decreases 80 - i
+    {
+        let mix = if i < 20 {
+            ((b & c) | ((!b) & d)) +% 0x5a827999
+        } else if i < 40 {
+            (b ^ c ^ d) +% 0x6ed9eba1
+        } else if i < 60 {
+            ((b & c) | (b & d) | (c & d)) +% 0x8f1bbcdc
+        } else {
+            (b ^ c ^ d) +% 0xca62c1d6
+        };
+        let next = rotate_left(a, 5) +% mix +% e +% schedule[i];
+        e = d;
+        d = c;
+        c = rotate_left(b, 30);
+        b = a;
+        a = next;
+        i += 1;
+    }
+    state[0] = state[0] +% a;
+    state[1] = state[1] +% b;
+    state[2] = state[2] +% c;
+    state[3] = state[3] +% d;
+    state[4] = state[4] +% e;
+}
+
+pub fn new() -> Sha1 {
+    Sha1 {
+        state: [0x67452301u32, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0],
+        block: [0u8; 64],
+        bytes: 0,
+    }
+}
+
+pub fn update(ctx: &mut Sha1, data: &[u8]) {
+    let mut state = ctx.state;
+    let mut used = (ctx.bytes % 64) as usize;
+    let mut i: usize = 0;
+    while i < data.len()
+        invariant i <= data.len() && used < 64
+        decreases data.len() - i
+    {
+        ctx.block[used] = data[i];
+        used += 1;
+        if used == 64 {
+            compress(&mut state, &ctx.block);
+            used = 0;
+        }
+        i += 1;
+    }
+    ctx.state = state;
+    ctx.bytes += data.len() as u64;
+}
+
+pub fn finalize(ctx: &Sha1) -> [u8; 20] {
+    let mut state = ctx.state;
+    let mut block = ctx.block;
+    let mut used = (ctx.bytes % 64) as usize;
+    block[used] = 0x80;
+    used += 1;
+    while used < 64
+        invariant used <= 64
+        decreases 64 - used
+    {
+        block[used] = 0;
+        used += 1;
+    }
+    if ctx.bytes % 64 >= 56 {
+        compress(&mut state, &block);
+        block = [0u8; 64];
+    }
+    let bits = ctx.bytes * 8;
+    let mut i: usize = 0;
+    while i < 8
+        invariant i <= 8
+        decreases 8 - i
+    {
+        block[63 - i] = (bits >> ((i as u32) * 8)) as% u8;
+        i += 1;
+    }
+    compress(&mut state, &block);
+    let mut out = [0u8; 20];
+    i = 0;
+    while i < out.len()
+        invariant i <= out.len()
+        decreases out.len() - i
+    {
+        let shift = (3 - ((i % 4) as u32)) * 8;
+        out[i] = (state[i / 4] >> shift) as% u8;
+        i += 1;
+    }
+    out
+}
+
+pub fn digest(data: &[u8]) -> [u8; 20] {
+    let mut ctx = new();
+    update(&mut ctx, &data);
+    finalize(&ctx)
+}
+
+#[test]
+fn known_answers_and_two_block_padding() {
+    let empty = b"";
+    let short = b"abc";
+    let long = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    let empty_expected: [u8; 20] = [
+        0xda,
+        0x39,
+        0xa3,
+        0xee,
+        0x5e,
+        0x6b,
+        0x4b,
+        0x0d,
+        0x32,
+        0x55,
+        0xbf,
+        0xef,
+        0x95,
+        0x60,
+        0x18,
+        0x90,
+        0xaf,
+        0xd8,
+        0x07,
+        0x09,
+    ];
+    let short_expected: [u8; 20] = [
+        0xa9,
+        0x99,
+        0x3e,
+        0x36,
+        0x47,
+        0x06,
+        0x81,
+        0x6a,
+        0xba,
+        0x3e,
+        0x25,
+        0x71,
+        0x78,
+        0x50,
+        0xc2,
+        0x6c,
+        0x9c,
+        0xd0,
+        0xd8,
+        0x9d,
+    ];
+    let long_expected: [u8; 20] = [
+        0x84,
+        0x98,
+        0x3e,
+        0x44,
+        0x1c,
+        0x3b,
+        0xd2,
+        0x6e,
+        0xba,
+        0xae,
+        0x4a,
+        0xa1,
+        0xf9,
+        0x51,
+        0x29,
+        0xe5,
+        0xe5,
+        0x46,
+        0x70,
+        0xf1,
+    ];
+    let a = digest(&empty);
+    let b = digest(&short);
+    let c = digest(&long);
+    assert a == empty_expected && b == short_expected && c == long_expected;
+}
+
+#[test]
+fn websocket_public_example_and_nonconsuming_prefix() {
+    let key = b"dGhlIHNhbXBsZSBub25jZQ==";
+    let guid = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    let expected: [u8; 20] = [
+        0xb3,
+        0x7a,
+        0x4f,
+        0x2c,
+        0xc0,
+        0x62,
+        0x4f,
+        0x16,
+        0x90,
+        0xf6,
+        0x46,
+        0x06,
+        0xcf,
+        0x38,
+        0x59,
+        0x45,
+        0xb2,
+        0xbe,
+        0xc4,
+        0xea,
+    ];
+    let mut ctx = new();
+    update(&mut ctx, &key);
+    let prefix = finalize(&ctx);
+    let single = digest(&key);
+    assert prefix == single && prefix != expected;
+    update(&mut ctx, &guid);
+    let full = finalize(&ctx);
+    assert full == expected;
+}

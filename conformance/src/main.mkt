@@ -1,0 +1,134 @@
+fn emit(digest: &[u8; 20])
+    uses io
+{
+    let mut i: usize = 0;
+    while i < 20
+        invariant i <= 20
+        decreases 20 - i
+    {
+        print_uint(digest[i] as u64);
+        print_str(" ");
+        i += 1;
+    }
+    println();
+}
+
+fn single(input: &[u8])
+    uses io
+{
+    let digest = sha1::digest(&input);
+    emit(&digest);
+}
+
+fn main()
+    uses io
+{
+    let empty = b"";
+    let abc = b"abc";
+    single(&empty);
+    single(&abc);
+    let last_single = [0xa5u8; 55];
+    let first_double = [0xa5u8; 56];
+    let almost = [0xa5u8; 63];
+    let full = [0xa5u8; 64];
+    let over = [0xa5u8; 65];
+    single(&last_single);
+    single(&first_double);
+    single(&almost);
+    single(&full);
+    single(&over);
+    let mut bytes = [0u8; 256];
+    let mut i: usize = 0;
+    while i < bytes.len()
+        invariant i <= bytes.len()
+        decreases bytes.len() - i
+    {
+        bytes[i] = i as u8;
+        i += 1;
+    }
+    single(&bytes);
+    let head = [0x11u8; 63];
+    let tail = [0x22u8; 67];
+    let mut ctx = sha1::new();
+    sha1::update(&mut ctx, &head);
+    sha1::update(&mut ctx, &empty);
+    sha1::update(&mut ctx, &tail);
+    let split = sha1::finalize(&ctx);
+    emit(&split);
+    // Public P-256 generator, in the byte representation hashed by Torii's OCSP byKey path.
+    let point: [u8; 65] = [
+        0x04,
+        0x6b,
+        0x17,
+        0xd1,
+        0xf2,
+        0xe1,
+        0x2c,
+        0x42,
+        0x47,
+        0xf8,
+        0xbc,
+        0xe6,
+        0xe5,
+        0x63,
+        0xa4,
+        0x40,
+        0xf2,
+        0x77,
+        0x03,
+        0x7d,
+        0x81,
+        0x2d,
+        0xeb,
+        0x33,
+        0xa0,
+        0xf4,
+        0xa1,
+        0x39,
+        0x45,
+        0xd8,
+        0x98,
+        0xc2,
+        0x96,
+        0x4f,
+        0xe3,
+        0x42,
+        0xe2,
+        0xfe,
+        0x1a,
+        0x7f,
+        0x9b,
+        0x8e,
+        0xe7,
+        0xeb,
+        0x4a,
+        0x7c,
+        0x0f,
+        0x9e,
+        0x16,
+        0x2b,
+        0xce,
+        0x33,
+        0x57,
+        0x6b,
+        0x31,
+        0x5e,
+        0xce,
+        0xcb,
+        0xb6,
+        0x40,
+        0x68,
+        0x37,
+        0xbf,
+        0x51,
+        0xf5,
+    ];
+    single(&point);
+    let key = b"dGhlIHNhbXBsZSBub25jZQ==";
+    let guid = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    let mut websocket = sha1::new();
+    sha1::update(&mut websocket, &key);
+    sha1::update(&mut websocket, &guid);
+    let answer = sha1::finalize(&websocket);
+    emit(&answer);
+}

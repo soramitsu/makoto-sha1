@@ -1,0 +1,23 @@
+/// Compatibility digest state for existing protocols with a specified SHA-1 field.
+pub struct Sha1 {
+    state: [u32; 5],
+    block: [u8; 64],
+    bytes: u64,
+}
+
+/// Start an empty message.
+pub fn new() -> Sha1
+    ensures result.bytes == 0;
+
+/// Append a chunk. The total message must be shorter than 2^64 bits.
+pub fn update(ctx: &mut Sha1, data: &[u8])
+    requires ctx.bytes + data.len() <= 2305843009213693951
+    ensures ctx.bytes == old(ctx).bytes + data.len();
+
+/// Return the current 20-byte digest. More bytes can still be appended.
+pub fn finalize(ctx: &Sha1) -> [u8; 20]
+    requires ctx.bytes <= 2305843009213693951;
+
+/// SHA-1 of one complete byte string for a protocol-defined compatibility field.
+pub fn digest(data: &[u8]) -> [u8; 20]
+    requires data.len() <= 2305843009213693951;
