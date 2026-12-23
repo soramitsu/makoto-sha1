@@ -1,15 +1,19 @@
 // RFC 3174, sections 4 through 6. Word arithmetic wraps modulo 2^32.
 fn rotate_left(word: u32, bits: u32) -> u32
     requires 0 < bits < 32
+    ensures result == rotl(word, bits)
 {
     (word <<% bits) | (word >> (32 - bits))
 }
 
-fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
+fn compress(state: &mut [u32; 5], block: &[u8; 64])
+    ensures state == compressed(old(state), block)
+{
     let mut schedule = [0u32; 80];
     let mut i: usize = 0;
     while i < 16
         invariant i <= 16
+        invariant schedule == load_words(block, i as int)
         decreases 16 - i
     {
         let at = 4 * i;
@@ -21,6 +25,7 @@ fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
     }
     while i < 80
         invariant 16 <= i <= 80
+        invariant schedule == expand(block, i as int)
         decreases 80 - i
     {
         let mixed = schedule[i - 3] ^ schedule[i - 8] ^ schedule[i - 14] ^ schedule[i - 16];
@@ -35,6 +40,7 @@ fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
     i = 0;
     while i < 80
         invariant i <= 80
+        invariant [a, b, c, d, e] == rounds(state, schedule, i as int)
         decreases 80 - i
     {
         let mix = if i < 20 {
@@ -62,71 +68,96 @@ fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
 }
 
 pub fn new() -> Sha1 {
-    Sha1 {
-        state: [0x67452301u32, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0],
-        block: [0u8; 64],
-        bytes: 0,
-    }
+    EMPTY
 }
 
 pub fn update(ctx: &mut Sha1, data: &[u8]) {
+    let next_bytes = ctx.bytes + data.len() as u64;
     let mut state = ctx.state;
+    let mut block = ctx.block;
     let mut used = (ctx.bytes % 64) as usize;
     let mut i: usize = 0;
     while i < data.len()
         invariant i <= data.len() && used < 64
+        invariant used == (ctx.bytes + i) % 64
+        invariant (Sha1 { state: state, block: block, bytes: ctx.bytes })
+            == absorb(ctx, data, i as int)
         decreases data.len() - i
     {
-        ctx.block[used] = data[i];
+        block[used] = data[i];
         used += 1;
         if used == 64 {
-            compress(&mut state, &ctx.block);
+            compress(&mut state, &block);
             used = 0;
         }
         i += 1;
     }
     ctx.state = state;
-    ctx.bytes += data.len() as u64;
+    ctx.block = block;
+    ctx.bytes = next_bytes;
+}
+
+fn clear_tail(block: &mut [u8; 64], start: usize)
+    requires start <= 64
+    ensures block == zeroed(old(block), start as int, 64)
+{
+    let mut i = start;
+    while i < 64
+        invariant start <= i <= 64
+        invariant block == zeroed(old(block), start as int, i as int)
+        decreases 64 - i
+    {
+        block[i] = 0;
+        i += 1;
+    }
+}
+
+fn write_length(block: &mut [u8; 64], low: u64)
+    ensures block == with_length(old(block), low, 8)
+{
+    let mut i: usize = 0;
+    while i < 8
+        invariant i <= 8
+        invariant block == with_length(old(block), low, i as int)
+        decreases 8 - i
+    {
+        block[63 - i] = (low >> ((i as u32) * 8)) as% u8;
+        i += 1;
+    }
+}
+
+// The message limit ensures the exact bit count fits in a word.
+fn bit_count(bytes: u64) -> u64
+    requires bytes <= 2305843009213693951
+    ensures result == bytes *% 8
+{
+    bytes * 8
 }
 
 pub fn finalize(ctx: &Sha1) -> [u8; 20] {
     let mut state = ctx.state;
     let mut block = ctx.block;
-    let mut used = (ctx.bytes % 64) as usize;
+    let used = (ctx.bytes % 64) as usize;
     block[used] = 0x80;
-    used += 1;
-    while used < 64
-        invariant used <= 64
-        decreases 64 - used
-    {
-        block[used] = 0;
-        used += 1;
-    }
-    if ctx.bytes % 64 >= 56 {
+    clear_tail(&mut block, used + 1);
+    if used >= 56 {
         compress(&mut state, &block);
         block = [0u8; 64];
     }
-    let bits = ctx.bytes * 8;
-    let mut i: usize = 0;
-    while i < 8
-        invariant i <= 8
-        decreases 8 - i
-    {
-        block[63 - i] = (bits >> ((i as u32) * 8)) as% u8;
-        i += 1;
-    }
+    write_length(&mut block, bit_count(ctx.bytes));
     compress(&mut state, &block);
-    let mut out = [0u8; 20];
-    i = 0;
-    while i < out.len()
-        invariant i <= out.len()
-        decreases out.len() - i
+    let mut digest: [u8; 20] = [0; 20];
+    let mut i: usize = 0;
+    while i < 20
+        invariant i <= 20
+        invariant digest == encoded(state, i as int)
+        decreases 20 - i
     {
         let shift = (3 - ((i % 4) as u32)) * 8;
-        out[i] = (state[i / 4] >> shift) as% u8;
+        digest[i] = (state[i / 4] >> shift) as% u8;
         i += 1;
     }
-    out
+    digest
 }
 
 pub fn digest(data: &[u8]) -> [u8; 20] {

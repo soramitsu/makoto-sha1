@@ -26,7 +26,19 @@ Makoto source package and checks 11 digest inputs against both locked Rust
 versions, 0.10.7 and 0.11.0. The inputs include padding boundaries, a split
 stream, a public P-256 point and the RFC WebSocket example. Outside the
 arm64 macOS native target, use `test` and `--backend interpreter`.
-Protocol integration and release proofs remain separate qualification work.
+The contracts specify the message schedule,
+rounds, incremental state, padding and big-endian result. The examples
+cover each public operation. The original test vectors also check the
+one-block and two-block padding paths and a nonconsuming prefix read.
+To rehearse the local proof and verify the release independently, run
+
+```sh
+kamotsu build --release --unreviewed
+kamotsu verify --unreviewed target/release/sha1.ofuda target/release/sha1
+```
+
+The rehearsal uses the 0.1 profile. Publication requires separate
+specification approval.
 
 ## Use with Kamotsu
 
